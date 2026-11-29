@@ -983,9 +983,10 @@ function renderDetailChart(a){
     const reps = a.laps.filter(l => l.kind === 'work' && l.time > 5000).map(l => ({ dur: l.time/1000, dist: l.dist }));
     if(reps.length) html += summary('Work reps', reps);
   } else if(det && det.reps.length >= 2){
-    html += summary('Fast parts found in this run', det.reps);
-    html += det.reps.slice(0, 12).map((r, i) => `<div class="lapt"><b>Rep ${i + 1}</b><span>at ${fmtTime(r.t*1000)}</span><span>${r.dur} s</span><span>${Math.round(r.dist)} m</span><span>${pk(r.v*3.6)} min/km</span></div>`).join('');
-    html += '<div style="margin-top:4px">Found from your speed (not recorded as laps), so treat the edges as approximate.</div>';
+    html += summary(det.fromLaps ? 'Fast laps' : 'Fast parts found in this run', det.reps);
+    html += det.reps.slice(0, 12).map((r, i) => `<div class="lapt"><b>Rep ${i + 1}</b><span>at ${fmtTime(r.t*1000)}</span><span>${fmtTime(r.dur*1000)}</span><span>${Math.round(r.dist)} m</span><span>${pk(r.v*3.6)} min/km</span></div>`).join('');
+    html += det.fromLaps ? '<div style="margin-top:4px">Taken from your laps: the faster group of laps counts as reps.</div>'
+                         : '<div style="margin-top:4px">Found from your speed (not recorded as laps), so treat the edges as approximate.</div>';
   }
   // how the phone's own speed reading compares with position-based speed (to judge which to trust)
   if(a.dop && a.dop.v && a.dop.v.length >= 6){
@@ -1107,25 +1108,63 @@ function makeProfile(segs){
   }
   return v.length >= 6 ? { s: 10, v } : undefined;
 }
-// Find fast surges inside a run: stretches of 40 s+ at 1.32x the run's typical speed (merging one-sample dips).
-// Three or more adding up to 150 s+ counts as an interval-style session.
+// Find the hard efforts inside a run.
+// 1) If you tapped LAP at each change of pace, your laps are the truth: split them into fast and slow by pace
+//    (two clear groups), and the fast laps are the reps, edge to edge.
+// 2) Otherwise find them from the speed profile with two thresholds: a rep must reach 1.32x the run's typical speed,
+//    but its edges run out to where speed falls back to near the recovery pace, so the acceleration and the
+//    slowing down are not cut off and a short wobble mid-rep does not split it in two.
+// Three or more reps adding up to 150 s+ counts as an interval-style session.
 const repMemo = {};
-function detectReps(a){
-  const p = a.prof; if(!p || !p.v || p.v.length < 30) return null;
-  const key = a.id + ':' + p.v.length; if(key in repMemo) return repMemo[key];
-  const v = p.v.map(x => x/36), n = v.length, base = median(v), thr = Math.max(base*1.32, base + 0.35);
-  const hit = v.map(x => x >= thr), runs = [];
-  for(let i = 0; i < n; ){
-    if(!hit[i]){ i++; continue; }
-    let j = i; while(j + 1 < n && (hit[j+1] || (j + 2 < n && hit[j+2]))) j++;
-    runs.push([i, j]); i = j + 1;
+function lapReps(a){
+  const laps = (a.laps || []).filter(l => !l.kind);   // planned sessions already label their own work phases
+  if(laps.length < 3 || laps.length !== (a.laps || []).length) return null;
+  let t = 0;
+  const all = laps.map(l => { const r = { t, dur: l.time/1000, dist: l.dist, v: l.time > 0 ? l.dist/(l.time/1000) : 0 }; t += r.dur; return r; });
+  const ok = all.filter(r => r.dur >= 5 && r.dist >= 10);
+  if(ok.length < 3) return null;
+  // two-group split of lap speeds (1-D k-means, started from the slowest and fastest lap)
+  const sp = ok.map(r => r.v);
+  let lo = Math.min(...sp), hi = Math.max(...sp), cut = 0;
+  for(let k = 0; k < 20; k++){
+    cut = (lo + hi)/2;
+    const f = sp.filter(x => x >= cut), s = sp.filter(x => x < cut);
+    if(!f.length || !s.length) break;
+    const nlo = s.reduce((p, q) => p + q, 0)/s.length, nhi = f.reduce((p, q) => p + q, 0)/f.length;
+    if(nlo === lo && nhi === hi) break; lo = nlo; hi = nhi;
   }
-  const reps = runs.filter(([i, j]) => j - i + 1 >= 4).map(([i, j]) => {
-    const d = v.slice(i, j + 1).reduce((s, x) => s + x, 0)*p.s, dur = (j - i + 1)*p.s;
-    return { t: i*p.s, dur, dist: d, v: d/dur };
-  });
-  const hardSec = reps.reduce((s, r) => s + r.dur, 0);
-  return (repMemo[key] = { base, reps, hard: reps.length >= 3 && hardSec >= 150 });
+  if(hi < lo*1.2 || hi - lo < 0.4) return null;   // laps are all about the same pace: not a sprint/rest session
+  const reps = ok.filter(r => r.v >= cut);
+  if(!reps.length || reps.length === ok.length) return null;
+  return { reps, fromLaps: true };
+}
+function detectReps(a){
+  const p = a.prof, nl = (a.laps || []).length;
+  const key = a.id + ':' + (p && p.v ? p.v.length : 0) + ':' + nl; if(key in repMemo) return repMemo[key];
+  let res = lapReps(a);
+  if(!res && p && p.v && p.v.length >= 30){
+    const v = p.v.map(x => x/36), n = v.length, base = median(v), thr = Math.max(base*1.32, base + 0.35);
+    // reps are grown outward from a fast core, out to where speed drops back toward the recovery pace
+    const fastV = v.filter(x => x >= thr), slow = median(v.filter(x => x < thr)) || base, fast = median(fastV) || thr;
+    const core = Math.min(thr, slow + 0.7*(fast - slow)), edge = Math.max(slow + 0.45*(fast - slow), slow*1.08);
+    const runs = [];
+    for(let i = 0; i < n; ){
+      if(v[i] < core){ i++; continue; }
+      let j = i; while(j + 1 < n && (v[j+1] >= core || (j + 2 < n && v[j+2] >= core) || (j + 3 < n && v[j+3] >= core && v[j+1] >= edge))) j++;   // bridge short mid-rep dips
+      while(i > 0 && v[i-1] >= edge) i--;          // the acceleration
+      while(j + 1 < n && v[j+1] >= edge) j++;      // the slowing down
+      const last = runs[runs.length - 1];
+      if(last && i <= last[1] + 1) last[1] = Math.max(last[1], j); else runs.push([i, j]);
+      i = j + 1;
+    }
+    const reps = runs.filter(([i, j]) => j - i + 1 >= 4 && fastV.length && v.slice(i, j + 1).filter(x => x >= thr).length >= 2).map(([i, j]) => {
+      const d = v.slice(i, j + 1).reduce((s, x) => s + x, 0)*p.s, dur = (j - i + 1)*p.s;
+      return { t: i*p.s, dur, dist: d, v: d/dur };
+    });
+    res = { base, reps };
+  }
+  if(res) res.hard = res.reps.length >= 3 && res.reps.reduce((s, r) => s + r.dur, 0) >= 150;
+  return (repMemo[key] = res);
 }
 function vo2Estimates(){
   const acts = store.get('trackr.acts', []), months = {}, now = Date.now();
