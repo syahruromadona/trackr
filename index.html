@@ -115,6 +115,7 @@ input,select{-webkit-user-select:text;user-select:text}
 #gymView{padding-bottom:0}#gymBody{display:flex;flex-direction:column;gap:12px;min-height:100%}
 .ghd{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:4px 0 -2px}
 .ghd h1{margin:0;font-size:24px;font-weight:800;letter-spacing:.3px;text-transform:uppercase}
+.gdot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:6px;vertical-align:1px}.gdot.k-walk{background:#64748b}
 .gtpl{display:block;width:100%;text-align:left;font:inherit;color:var(--ink)}
 .gtpl .top{display:flex;justify-content:space-between;align-items:flex-start;gap:10px}
 .gtpl .nm{font-size:20px;font-weight:800;line-height:1.2}
@@ -160,7 +161,7 @@ details.more .mbody{display:flex;flex-direction:column;gap:12px;margin-top:12px}
 .wd .c{width:38px;height:38px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:700;border:2px solid var(--line);color:var(--ink);background:var(--card)}
 .wd .c.done{border-color:transparent;color:#fff}.wd .c.plan{border-style:dashed}
 .wd.today b{color:var(--ink)}.wd.today .c{box-shadow:0 0 0 3px var(--bg),0 0 0 5px var(--accent)}
-.k-hard,.wd .c.done.k-hard{background:#dc2626}.k-easy,.wd .c.done.k-easy{background:#16a34a}.k-long,.wd .c.done.k-long{background:#2563eb}.k-str,.wd .c.done.k-str{background:#9333ea}.k-walk,.wd .c.done.k-walk{background:#64748b}.k-test,.wd .c.done.k-test{background:#d97706}
+.k-hard,.wd .c.done.k-hard{background:#dc2626}.k-easy,.wd .c.done.k-easy{background:#16a34a}.k-long,.wd .c.done.k-long{background:#2563eb}.k-str,.wd .c.done.k-str{background:#9333ea}.k-up,.wd .c.done.k-up{background:#c026d3}.k-low,.wd .c.done.k-low{background:#db2777}.k-core,.wd .c.done.k-core{background:#0891b2}.k-back,.wd .c.done.k-back{background:#ca8a04}.k-walk,.wd .c.done.k-walk{background:#64748b}.k-test,.wd .c.done.k-test{background:#d97706}
 .c.plan.k-hard,.c.plan.k-easy,.c.plan.k-long,.c.plan.k-test{background:transparent!important}
 .c.plan.k-hard{border-color:#dc2626}.c.plan.k-easy{border-color:#16a34a}.c.plan.k-long{border-color:#2563eb}.c.plan.k-test{border-color:#d97706}
 .wklg{display:flex;flex-wrap:wrap;gap:4px 12px;margin-top:10px;font-size:11px;color:var(--muted)}.wklg i{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:4px;vertical-align:-1px}
@@ -1437,8 +1438,16 @@ function nextGoal(){
   return { name: 'Next Cooper test', from: startOfDay(c.date), due, days: Math.round((due - startOfDay(Date.now()))/DAY), last: c };
 }
 const KIND_UI = { interval:['k-hard','Int'], pace:['k-hard','Pace'], long:['k-long','Long'], easy:['k-easy','Easy'], comeback:['k-easy','Easy'], test:['k-test','Test'] };
+// gym sessions are coloured by body part: upper, lower, core, back (from the workout they came from, else its name); anything else stays purple 'Gym'
+const GYM_PART = { up:['k-up','Up','#c026d3'], low:['k-low','Low','#db2777'], core:['k-core','Core','#0891b2'], back:['k-back','Back','#ca8a04'] };
+const GYM_IDS = { 'my-upper':'up', 'my-lower':'low', 'my-core':'core', 'my-back':'back' };
+function gymPart(id, name){
+  if(GYM_IDS[id]) return GYM_IDS[id];
+  const n = String(name || '').toLowerCase();
+  return /upper|push|chest|arm|shoulder/.test(n) ? 'up' : /lower|leg|glute/.test(n) ? 'low' : /core|abs?\b/.test(n) ? 'core' : /back|pull/.test(n) ? 'back' : null;
+}
 function actKind(a){
-  if(a.type === 'Strength') return ['k-str', 'Gym'];
+  if(a.type === 'Strength'){ const p = a.gym && gymPart(a.gym.tplId, a.gym.name); return p ? GYM_PART[p].slice(0, 2) : ['k-str', 'Gym']; }
   if(a.type === 'Walking' || a.type === 'Cardio') return ['k-walk', a.type === 'Walking' ? 'Walk' : 'Gym'];
   if(a.coach && KIND_UI[a.coach.kind]) return KIND_UI[a.coach.kind];
   if(a.type === 'Long run') return KIND_UI.long;
@@ -1479,7 +1488,7 @@ function renderWeekCircles(b){
     cells.push(`<div class="wd${off === 0 ? ' today' : ''}"><b>${DOW[dow]}</b><div class="c ${cls}">${txt}</div>${new Date(d0).getDate()}</div>`);
   }
   $('#tWeek').innerHTML = `<h2>This week</h2><div class="wkrow">${cells.join('')}</div>
-    <div class="wklg"><span><i class="k-hard"></i>hard</span><span><i class="k-easy"></i>easy</span><span><i class="k-long"></i>long</span><span><i class="k-test"></i>test</span><span><i class="k-str"></i>gym</span><span><i class="k-walk"></i>walk</span><span>dashed = planned</span></div>`;
+    <div class="wklg"><span><i class="k-hard"></i>hard</span><span><i class="k-easy"></i>easy</span><span><i class="k-long"></i>long</span><span><i class="k-test"></i>test</span><span><i class="k-up"></i>upper</span><span><i class="k-low"></i>lower</span><span><i class="k-core"></i>core</span><span><i class="k-back"></i>back</span><span><i class="k-str"></i>gym</span><span><i class="k-walk"></i>walk</span><span>dashed = planned</span></div>`;
 }
 
 
@@ -1536,8 +1545,24 @@ const saveTpls = tpl => store.set('trackr.gym', Object.assign(gymData(), { tpl }
 const gymLive = () => store.get('trackr.gymLive', null);
 const saveLive = w => store.set('trackr.gymLive', w);
 const initials = n => { const w = String(n).trim().split(/[\s\-–·]+/).filter(x => /[a-z0-9]/i.test(x)); return ((w[0] || '?')[0] + (w[1] ? w[1][0] : (w[0] || '').slice(1, 2))).toUpperCase(); };
-const tplColor = t => GYM_COLORS[[...String(t.id)].reduce((h, c) => (h*31 + c.charCodeAt(0)) >>> 0, 0) % GYM_COLORS.length];
+const tplColor = t => { const p = gymPart(t.id, t.name); return p ? GYM_PART[p][2] : GYM_COLORS[[...String(t.id)].reduce((h, c) => (h*31 + c.charCodeAt(0)) >>> 0, 0) % GYM_COLORS.length]; };
 const kgTxt = v => v > 0 ? (Math.round(v*100)/100) + ' kg' : '';
+// The user's own workouts, added once to the list (by id, so a cloud pull or reload never duplicates them; a deleted one stays deleted).
+// upd is the day the weights were last updated (YYYY-MM-DD).
+const GYM_SEED = [
+  { id: 'my-upper', name: 'Upper limb', upd: '2026-08-11', ex: [{ n: 'Barbell bench chest press', sets: 3, reps: 7, kg: 30 }, { n: 'Y cross lateral shoulder', sets: 3, reps: 12, kg: 5 }, { n: 'Cable tricep', sets: 3, reps: 10, kg: 36 }] },
+  { id: 'my-lower', name: 'Lower limb', upd: '2026-07-12', ex: [{ n: 'Romanian deadlift', sets: 3, reps: 12, kg: 25 }, { n: 'Squat', sets: 3, reps: 10, kg: 25 }, { n: 'Calf raise', sets: 3, reps: 15, kg: 30 }] },
+  { id: 'my-core', name: 'Core', ex: [{ n: 'Half-kneeling Pallof press', sets: 3, reps: 10, kg: 10 }, { n: 'Kneeling exercise', sets: 3, reps: 10, kg: 40 }] },
+  { id: 'my-back', name: 'Back', ex: [{ n: 'Side delt', sets: 3, reps: 12, kg: 25 }, { n: 'Middle back', sets: 3, reps: 12, kg: 25 }, { n: 'Cross cable single', sets: 3, reps: 12, kg: 14 }] },
+];
+function seedGym(){
+  const g = gymData(), seen = g.seeded || [];
+  const add = GYM_SEED.filter(t => !seen.includes(t.id));
+  if(!add.length) return;
+  const have = new Set(g.tpl.map(t => t.id));
+  store.set('trackr.gym', Object.assign(g, { tpl: g.tpl.concat(add.filter(t => !have.has(t.id)).map(t => JSON.parse(JSON.stringify(t)))), seeded: seen.concat(add.map(t => t.id)) }));
+}
+const updTxt = d => { if(!d) return ''; const [y, m, dd] = d.split('-').map(Number); return new Date(y, m - 1, dd).toLocaleDateString(undefined, { day:'numeric', month:'short', year:'numeric' }); };
 const gymUi = { mode: 'list', draft: null, open: {}, discard: 0, expand: {} };
 let gymTimer = 0;
 
@@ -1547,13 +1572,14 @@ function renderGym(){
   if(gymUi.mode === 'edit' && gymUi.draft) return renderGymEdit();
   if(gymUi.mode === 'live' && live) return renderGymLive(live);
   gymUi.mode = 'list';
+  seedGym();
   const acts = store.get('trackr.acts', []).filter(a => a.manual && (a.type === 'Strength' || a.type === 'Cardio' || a.type === 'Walking')).sort((a, b) => b.date - a.date);
   const now = new Date(), wkStart = startOfDay(Date.now()) - ((now.getDay() + 6) % 7)*DAY;
   const wk = acts.filter(a => a.date >= wkStart && a.type !== 'Walking'), str = wk.filter(a => a.type === 'Strength').length;
   const tpl = gymTpls();
   const card = t => {
     const show = gymUi.expand[t.id] ? t.ex : t.ex.slice(0, 3);
-    return `<div class="panel gtpl"><div class="top"><div><div class="nm">${esc(t.name)}</div><div class="vsub">${t.ex.length} exercise${t.ex.length === 1 ? '' : 's'}</div></div><div class="gbadge" style="background:${tplColor(t)}">${esc(initials(t.name))}</div></div>
+    return `<div class="panel gtpl" style="border-left:5px solid ${tplColor(t)}"><div class="top"><div><div class="nm">${esc(t.name)}</div><div class="vsub">${t.ex.length} exercise${t.ex.length === 1 ? '' : 's'}${t.upd ? ` · 🗓️ Updated ${esc(updTxt(t.upd))}` : ''}</div></div><div class="gbadge" style="background:${tplColor(t)}">${esc(initials(t.name))}</div></div>
       <div class="gexl">${show.map(e => `<div><span>${esc(e.n)}</span><b>${e.sets}×${e.reps}${e.kg > 0 ? ` <span style="color:var(--muted);font-weight:400">${kgTxt(e.kg)}</span>` : ''}</b></div>`).join('')}</div>
       ${t.ex.length > 3 ? `<div style="text-align:right"><button class="glink" data-g="expand" data-id="${esc(t.id)}">${gymUi.expand[t.id] ? 'Show less' : 'View all'}</button></div>` : ''}
       <div class="grow2"><button class="btn primary" data-g="start" data-id="${esc(t.id)}">Start</button><button class="btn" data-g="edit" data-id="${esc(t.id)}" style="flex:none;padding:8px 22px">Edit</button></div></div>`;
@@ -1565,7 +1591,7 @@ function renderGym(){
     ${live ? `<div class="panel"><h2>Workout in progress</h2><div class="ttl" style="font-size:18px">${esc(live.name)}</div><div class="grow2"><button class="btn primary" data-g="resume">Resume</button></div></div>` : ''}
     <div class="ghd"><h1>My workouts</h1></div>
     ${tpl.length ? tpl.map(card).join('') : '<div class="panel"><div class="vsub">No workouts yet. Tap <b>+ New</b> to build one (for example Upper body, Lower body, Pull), then Start it at the gym to log each set.</div></div>'}
-    <div class="panel"><h2>Recent sessions</h2>${acts.length ? acts.slice(0, 15).map(a => `<div class="gs"><div><b>${esc(a.gym ? a.gym.name : a.type === 'Strength' ? 'Weights' : a.type === 'Cardio' ? 'Cardio' : 'Walk')}</b> · ${Math.max(1, Math.round(a.time/60000))} min
+    <div class="panel"><h2>Recent sessions</h2>${acts.length ? acts.slice(0, 15).map(a => `<div class="gs"><div><i class="gdot ${actKind(a)[0]}"></i><b>${esc(a.gym ? a.gym.name : a.type === 'Strength' ? 'Weights' : a.type === 'Cardio' ? 'Cardio' : 'Walk')}</b> · ${Math.max(1, Math.round(a.time/60000))} min
         <div class="vsub">${new Date(a.date).toLocaleDateString(undefined, { weekday:'short', day:'numeric', month:'short' })}${a.gym ? ` · ${a.gym.ex.reduce((s, e) => s + e.sets.length, 0)} sets` : ''}</div>${a.note ? `<div class="gn">${esc(a.note)}</div>` : ''}</div>
         <button class="gx" data-g="del" data-id="${esc(a.id)}" aria-label="Delete session">×</button></div>`).join('') : '<div class="vsub">Nothing logged yet.</div>'}</div>
     <details class="panel"><summary>Quick log (minutes only: cardio, a walk, or a session you didn't track)</summary>
@@ -1583,6 +1609,7 @@ function renderGymEdit(){
   $('#gymBody').innerHTML = `
     <div class="glive-hd"><button class="gback" data-g="cancel" aria-label="Back">←</button><div class="t"><div>${d.id ? 'Edit workout' : 'New workout'}</div></div></div>
     <div class="panel"><input class="gtitle" id="gName" maxlength="60" placeholder="Name, e.g. Upper body" value="${esc(d.name)}">
+      <div class="fld" style="margin:8px 0 4px"><label>Weights updated<input id="gUpd" type="date" style="width:150px" value="${esc(d.upd || '')}" max="${isoDay(Date.now())}"></label></div>
       <div class="gedhd"><span>Exercise</span><span>Sets</span><span>Reps</span><span>kg</span><span></span></div>
       ${d.ex.map((e, i) => `<div class="gedrow"><input class="n" data-ed="${i}" data-f="n" maxlength="60" placeholder="e.g. Squat · Barbell" value="${esc(e.n)}"><input data-ed="${i}" data-f="sets" type="number" inputmode="numeric" min="1" max="20" value="${e.sets}"><input data-ed="${i}" data-f="reps" type="number" inputmode="numeric" min="1" max="100" value="${e.reps}"><input data-ed="${i}" data-f="kg" type="number" inputmode="decimal" min="0" step="0.5" placeholder="–" value="${e.kg > 0 ? e.kg : ''}"><button class="gx" data-g="exdel" data-i="${i}" aria-label="Remove exercise">×</button></div>`).join('')}
       <button class="gadd" data-g="exadd">+ Add exercise</button>
@@ -1625,7 +1652,7 @@ function finishWorkout(){
   store.set('trackr.acts', list.sort((a, b) => b.date - a.date));
   // the template remembers today's working weight for next time
   const tpl = gymTpls(), t = tpl.find(x => x.id === w.tplId);
-  if(t){ ex.forEach(e => { const te = t.ex.find(x => x.n === e.n), top = e.sets[e.sets.length - 1]; if(te && top.kg) te.kg = top.kg; }); saveTpls(tpl); }
+  if(t){ ex.forEach(e => { const te = t.ex.find(x => x.n === e.n), top = e.sets[e.sets.length - 1]; if(te && top.kg && top.kg !== te.kg){ te.kg = top.kg; t.upd = isoDay(w.start); } }); saveTpls(tpl); }
   store.del('trackr.gymLive'); gymUi.mode = 'list'; gymUi.open = {};
   buzz([40, 60, 40]); toast(`Workout saved: ${Math.round(time/60000)} min, ${ex.reduce((s, e) => s + e.sets.length, 0)} sets`);
   renderGym(); renderList();
@@ -1659,7 +1686,7 @@ $('#gymBody').addEventListener('click', e => {
   else if(g === 'exadd'){ const d = gymUi.draft, l = d.ex[d.ex.length - 1]; d.ex.push({ n: '', sets: l ? l.sets : 3, reps: l ? l.reps : 8, kg: 0 }); renderGymEdit(); const ins = document.querySelectorAll('.gedrow input.n'); ins[ins.length - 1].focus(); }
   else if(g === 'exdel'){ gymUi.draft.ex.splice(i, 1); renderGymEdit(); }
   else if(g === 'save'){
-    const d = gymUi.draft; d.name = $('#gName').value.trim();
+    const d = gymUi.draft; d.name = $('#gName').value.trim(); d.upd = $('#gUpd').value || '';
     d.ex = d.ex.map(x => ({ n: x.n.trim(), sets: clamp(Math.round(+x.sets) || 3, 1, 20), reps: clamp(Math.round(+x.reps) || 8, 1, 100), kg: Math.max(0, +x.kg || 0) })).filter(x => x.n);
     if(!d.name){ toast('Give the workout a name.'); $('#gName').focus(); return; }
     if(!d.ex.length){ toast('Add at least one exercise.'); return; }
@@ -1701,6 +1728,7 @@ $('#gymBody').addEventListener('input', e => {
   const t = e.target;
   if(t.dataset.ed != null && gymUi.draft){ const x = gymUi.draft.ex[+t.dataset.ed]; if(x) x[t.dataset.f] = t.dataset.f === 'n' ? t.value : +t.value; }
   else if(t.id === 'gName' && gymUi.draft) gymUi.draft.name = t.value;
+  else if(t.id === 'gUpd' && gymUi.draft) gymUi.draft.upd = t.value;
   else if(t.dataset.li != null){ const w = gymLive(); if(!w) return; const x = w.ex[+t.dataset.li].sets[+t.dataset.lj]; x[t.dataset.f] = +t.value || 0; saveLive(w); }
 });
 $('#gymBody').addEventListener('keydown', e => { if(e.key === 'Enter' && e.target.id === 'gNewEx'){ e.preventDefault(); $('[data-g="lexadd"]').click(); } });
