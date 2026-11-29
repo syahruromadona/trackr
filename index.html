@@ -164,6 +164,8 @@ details.more .mbody{display:flex;flex-direction:column;gap:12px;margin-top:12px}
 .k-hard,.wd .c.done.k-hard{background:#dc2626}.k-easy,.wd .c.done.k-easy{background:#16a34a}.k-long,.wd .c.done.k-long{background:#2563eb}.k-str,.wd .c.done.k-str{background:#9333ea}.k-up,.wd .c.done.k-up{background:#c026d3}.k-low,.wd .c.done.k-low{background:#db2777}.k-core,.wd .c.done.k-core{background:#0891b2}.k-back,.wd .c.done.k-back{background:#ca8a04}.k-walk,.wd .c.done.k-walk{background:#64748b}.k-test,.wd .c.done.k-test{background:#d97706}
 .c.plan.k-hard,.c.plan.k-easy,.c.plan.k-long,.c.plan.k-test{background:transparent!important}
 .c.plan.k-hard{border-color:#dc2626}.c.plan.k-easy{border-color:#16a34a}.c.plan.k-long{border-color:#2563eb}.c.plan.k-test{border-color:#d97706}
+.nx{display:flex;align-items:center;gap:10px;width:100%;padding:9px 0;border:0;border-top:1px solid var(--line);background:none;color:inherit;font:inherit;text-align:left;cursor:pointer}.nx:first-of-type{border-top:0}
+.nx i{flex:none;width:10px;height:10px;border-radius:50%}.nx .b{flex:1;min-width:0}.nx .b b{display:block;font-size:15px}.nx .b span{display:block;font-size:13px;color:var(--muted)}.nx em{flex:none;font-style:normal;font-size:12px;font-weight:600;color:var(--muted)}.nx .go{flex:none;color:var(--muted);font-size:18px}
 .wklg{display:flex;flex-wrap:wrap;gap:4px 12px;margin-top:10px;font-size:11px;color:var(--muted)}.wklg i{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:4px;vertical-align:-1px}
 .spark{display:block;width:100%;height:40px;margin-top:8px}
 .ttl{font-size:22px;font-weight:800;line-height:1.2}
@@ -234,6 +236,7 @@ details.panel summary{cursor:pointer;font-weight:700}
 <main>
   <section id="todayView" class="view on">
     <div class="panel" id="tWeek"></div>
+    <div class="panel" id="tNext"></div>
   </section>
 
   <section id="gymView" class="view"><div id="gymBody"></div></section>
@@ -1465,6 +1468,7 @@ function coachBrief(){
 function renderToday(){
   brief = coachBrief();
   renderWeekCircles(brief);
+  renderNextUp(brief);
 }
 document.addEventListener('visibilitychange', () => { if(document.visibilityState === 'visible' && $('#todayView').classList.contains('on')) renderToday(); });
 
@@ -1530,6 +1534,66 @@ function renderWeekCircles(b){
     <div class="wklg"><span><i class="k-hard"></i>hard</span><span><i class="k-easy"></i>easy</span><span><i class="k-long"></i>long</span><span><i class="k-test"></i>test</span><span><i class="k-up"></i>upper</span><span><i class="k-low"></i>lower</span><span><i class="k-core"></i>core</span><span><i class="k-back"></i>back</span><span><i class="k-str"></i>gym</span><span><i class="k-walk"></i>walk</span><span>dashed = planned</span></div>`;
 }
 
+
+/* ---------- next up: the next target for each kind of workout ---------- */
+// Runs use the coach's own session builder (zones from your VO2max, interval ladder, long-run growth); gym uses double progression:
+// when every set of an exercise hit its target reps last time, the weight goes up one step, otherwise you repeat it.
+function gymNext(t){
+  const last = store.get('trackr.acts', []).filter(a => a.gym && a.gym.tplId === t.id).sort((a, b) => b.date - a.date)[0];
+  const gap = last ? daysAgo(last.date) : null;
+  const ex = t.ex.map(e => {
+    const prev = last && last.gym.ex.find(x => x.n === e.n);
+    if(!prev || !prev.sets.length) return { n: e.n, sets: e.sets, reps: e.reps, kg: e.kg || 0, up: false };
+    const top = prev.sets[prev.sets.length - 1], kg = top.kg || 0;
+    const hit = prev.sets.length >= e.sets && prev.sets.every(x => x.reps >= e.reps);
+    if(!hit || gap > 21) return { n: e.n, sets: e.sets, reps: e.reps, kg, up: false };
+    if(!kg) return { n: e.n, sets: e.sets, reps: Math.max(e.reps, top.reps) + 2, kg: 0, up: true };   // bodyweight: add reps instead
+    return { n: e.n, sets: e.sets, reps: e.reps, kg: kg + (kg < 10 ? 1 : 2.5), up: true };
+  });
+  return { ex, gap, last };
+}
+const nxPlans = [];
+function renderNextUp(b){
+  const rows = [], fc = forecastWeek(b), DAYW = k => k === 0 ? 'Today' : k === 1 ? 'Tomorrow' : DOW[new Date(Date.now() + k*DAY).getDay()];
+  const when = kind => { if(b.mode === 'run' && b.kind === kind) return 'Today'; for(let k = 1; k <= 6; k++) if(fc[k] === kind) return DAYW(k); return ''; };
+  nxPlans.length = 0;
+  const row = (color, title, sub, tag, act) => { const i = act ? nxPlans.push(act) - 1 : -1;
+    rows.push(`<button class="nx" data-nx="${i}"><i style="background:${color}"></i><div class="b"><b>${title}</b><span>${sub}</span></div>${tag ? `<em>${tag}</em>` : ''}<span class="go">›</span></button>`); };
+  const g = nextGoal();
+  if(!b.ref){
+    const s = makeSession('test', { vv: 0, acts: b.acts, cfg: b.cfg });
+    row('#d97706', '12-minute test', 'Run as far as you can at a steady hard effort. It sets every pace below.', 'First', { plan: s });
+  } else {
+    const ctx = { vv: b.vv, acts: b.acts, cfg: b.cfg }, ez = `${band(b.vv*.65, b.vv*.78)}`;
+    if(g && g.days <= 7) row('#d97706', '12-minute retest', `Your zones are ${Math.round((Date.now() - g.from)/DAY/7)} weeks old. Retest to update every target.`, g.days < 0 ? 'Due' : when('test') || DAYW(g.days), { plan: makeSession('test', { vv: 0, acts: b.acts, cfg: b.cfg }) });
+    const e = makeSession('easy', ctx);
+    row('#16a34a', `Easy run · ${Math.round(e.total/60)} min`, `${ez}, talk pace`, when('easy'), { plan: e });
+    const l = makeSession('long', ctx);
+    row('#2563eb', `Long run · ${Math.round(l.total/60)} min`, `${ez}, easy all the way`, when('long'), { plan: l });
+    const iv = makeSession('interval', ctx), w = iv.phases.find(p => p.kind === 'work'), r = iv.phases.find(p => p.kind === 'rest');
+    row('#dc2626', `Intervals · ${iv.name}`, `${band(w.lo, w.hi)}${r ? `, ${fmtDur(r.dur)} jog between` : ''} · ${iv.levelTxt}`, when('interval'), { plan: iv });
+    if(b.budget >= 4){ const t = makeSession('pace', ctx), tw = t.phases.find(p => p.kind === 'work');
+      row('#dc2626', `Threshold · ${t.name.replace(/^Threshold /, '')}`, band(tw.lo, tw.hi), when('pace'), { plan: t }); }
+  }
+  seedGym();
+  ['up', 'low', 'core', 'back'].forEach(part => {
+    const t = gymTpls().find(x => gymPart(x.id, x.name) === part); if(!t) return;
+    const n = gymNext(t), ups = n.ex.filter(x => x.up).length;
+    const sub = n.ex.map(x => `${esc(x.n)} ${x.sets}×${x.reps}${x.kg > 0 ? ` @ ${kgTxt(x.kg)}` : ''}${x.up ? ' ↑' : ''}`).join(' · ');
+    const tag = !n.last ? 'Not yet' : n.gap === 0 ? 'Done today' : `${n.gap} d ago`;
+    row(GYM_PART[part][2], `${esc(t.name)}${ups ? ` · ${ups} up` : ''}`, sub, tag, { gym: t.id });
+  });
+  $('#tNext').innerHTML = `<h2>Next up</h2>${rows.join('')}<div class="vsub" style="margin-top:6px">↑ = heavier than last time because you hit every rep. Tap a row to start it.</div>`;
+}
+$('#tNext').addEventListener('click', e => {
+  const el = e.target.closest('[data-nx]'); if(!el) return;
+  const a = nxPlans[+el.dataset.nx]; if(!a) return;
+  if(a.plan) launch(a.plan);
+  else if(a.gym){
+    if(gymLive()){ toast('Finish or discard the workout in progress first.'); showTab('gym'); return; }
+    const t = gymTpls().find(x => x.id === a.gym); showTab('gym'); if(t) startWorkout(t);
+  }
+});
 
 /* ---------- persistence + backup ---------- */
 async function protectStorage(){   // ask the browser not to clear our data; no message shown
@@ -1673,11 +1737,8 @@ function renderGymLive(w){
 }
 
 function startWorkout(t){
-  const last = store.get('trackr.acts', []).filter(a => a.gym && a.gym.tplId === t.id).sort((a, b) => b.date - a.date)[0];
-  saveLive({ tplId: t.id, name: t.name, start: Date.now(), ex: t.ex.map(e => {
-    const prev = last && last.gym.ex.find(x => x.n === e.n), top = prev && prev.sets.length ? prev.sets[prev.sets.length - 1] : null;
-    return { n: e.n, sets: Array.from({ length: e.sets }, () => ({ kg: top ? top.kg : e.kg || 0, reps: e.reps, done: false })) };   // weights carry over from last time
-  }) });
+  const nx = gymNext(t);   // weights carry over from last time, one step heavier where you hit every rep
+  saveLive({ tplId: t.id, name: t.name, start: Date.now(), ex: nx.ex.map(e => ({ n: e.n, sets: Array.from({ length: e.sets }, () => ({ kg: e.kg, reps: e.reps, done: false })) })) });
   gymUi.mode = 'live'; gymUi.open = {}; gymUi.discard = 0; buzz(30); renderGym();
 }
 function finishWorkout(){
