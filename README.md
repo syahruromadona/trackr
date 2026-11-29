@@ -67,6 +67,14 @@ whether the permission is blocked (with the exact fix), the readings per second,
 The last result is kept and included in the weekly summary. Recordings also store how many motion readings arrived (`mot`),
 so a session with no cadence can be explained afterwards.
 
+## Gym 3D exercise demos
+
+Each exercise in the Gym tab that has a demo shows a small **3D** button (on the workout card and in the live logger). It opens a three.js view of a muscle figure doing the movement on a loop, with the main muscles in red and the helpers in orange (they glow brightest on the hard part of the rep), plus three form cues. Drag to turn, pinch to zoom, 0.5× for slow motion.
+
+- `gym3d.js` holds the figure, the props and the 11 demos (bench press, Y cross raise, tricep pushdown, Romanian deadlift, squat, calf raise, half-kneeling Pallof press, kneeling cable crunch, lateral raise, seated row, single-arm cross cable). three.js (0.170, jsdelivr) loads only when a demo is first opened, and the service worker caches it after that.
+- The figure is built in code: a jointed rig (spine, shoulders with upper-arm twist, elbows, wrists, hips, knees, ankles) with about 90 named muscle bellies on the bones. A demo is two poses (joint angles) and a tempo; feet, knees or toes stay planted while the joints move.
+- Names map to demos in `EX3D` in `index.html` (by keyword, so your own exercises named e.g. "Incline bench" or "Goblet squat" pick one up too).
+
 ## Cloud sync (Supabase)
 
 - Activities, VO2max readings, coach settings, profile and today's rest-day flag are copied to a Supabase project and shared by every device running Trackr. The in-progress recording, sensor check and map style stay on each device

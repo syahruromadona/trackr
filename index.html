@@ -225,6 +225,23 @@ details.panel summary{cursor:pointer;font-weight:700}
 .why-p{margin:8px 0 0;font-size:14px;line-height:1.45}
 .sumbox{width:100%;height:160px;margin-top:10px;background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:10px;padding:8px;font:12px/1.4 ui-monospace,Consolas,monospace;user-select:text}
 .toast{position:fixed;left:50%;bottom:90px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:10px;font-size:14px;z-index:3000;max-width:90vw;text-align:center}
+.g3b{border:1px solid var(--line);background:var(--bg);color:var(--accent);border-radius:999px;font:inherit;font-size:11px;font-weight:800;letter-spacing:.4px;padding:3px 8px;cursor:pointer;flex:none;line-height:1.2}
+.gexl .g3row{display:flex;align-items:center;gap:8px;min-width:0}
+.g3d{position:fixed;inset:0;z-index:3000;background:var(--bg);display:flex;flex-direction:column;padding-top:env(safe-area-inset-top)}
+.g3d-hd{display:flex;align-items:center;gap:10px;padding:10px 12px 6px}
+.g3d-hd .t{font-size:18px;font-weight:800;line-height:1.2}
+.g3d-c{flex:1;min-height:240px;position:relative;background:radial-gradient(ellipse at 50% 35%,#3a3a44 0%,#1d1d22 70%);overflow:hidden}
+.g3d-c .msg{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:#c8c8d0;font-size:14px;padding:20px;text-align:center}
+.g3d-c .hint{position:absolute;left:10px;bottom:8px;color:#a1a1aa;font-size:12px;pointer-events:none}
+.g3d-ctl{position:absolute;right:10px;bottom:8px;display:flex;gap:6px}
+.g3d-ctl button{border:0;border-radius:999px;background:rgba(255,255,255,.14);color:#fff;font:inherit;font-size:13px;font-weight:700;padding:7px 12px;cursor:pointer}
+.g3d-ctl button.on{background:var(--accent)}
+.g3d-i{padding:10px 16px calc(14px + env(safe-area-inset-bottom));max-height:42vh;overflow:auto}
+.g3d-i .chips{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px}
+.g3d-i .chip{font-size:13px;padding:3px 10px;border-radius:999px;color:#fff;font-weight:600}
+.g3d-i .chip.p{background:#e0243f}.g3d-i .chip.s{background:#d97706}
+.g3d-i ol{margin:4px 0 0;padding-left:20px;font-size:14px;line-height:1.45}.g3d-i li{margin:3px 0}
+.g3d-i .note{font-size:12px;color:var(--muted);margin-top:8px}
 </style>
 </head>
 <body>
@@ -240,6 +257,12 @@ details.panel summary{cursor:pointer;font-weight:700}
   </section>
 
   <section id="gymView" class="view"><div id="gymBody"></div></section>
+  <div id="g3d" class="g3d" hidden role="dialog" aria-label="Exercise demo">
+    <div class="g3d-hd"><button class="gback" id="g3dX" aria-label="Close demo">←</button><div style="flex:1;min-width:0"><div class="t" id="g3dT"></div><div class="vsub" id="g3dS"></div></div></div>
+    <div class="g3d-c" id="g3dC"><div class="msg" id="g3dM">Loading 3D model…</div><div class="hint">Drag to turn · pinch to zoom</div>
+      <div class="g3d-ctl"><button id="g3dSlow">0.5×</button><button id="g3dP">Pause</button></div></div>
+    <div class="g3d-i" id="g3dI"></div>
+  </div>
 
   <section id="recView" class="view">
     <div class="hero">
@@ -1669,6 +1692,40 @@ const updTxt = d => { if(!d) return ''; const [y, m, dd] = d.split('-').map(Numb
 const gymUi = { mode: 'list', draft: null, open: {}, discard: 0, expand: {} };
 let gymTimer = 0;
 
+// 3D exercise demos (gym3d.js + three.js, loaded the first time one is opened). Each name maps to one of the built-in demos.
+const EX3D = [
+  ['bench', /bench|chest press/], ['yraise', /\by\b.*(cross|raise)|y[- ]raise/], ['pushdown', /tricep|push ?down/],
+  ['rdl', /romanian|\brdl\b|stiff[- ]leg/], ['squat', /squat/], ['calf', /calf/], ['pallof', /pallof/],
+  ['crunch', /kneeling|cable crunch/], ['lateral', /side delt|lateral raise|lat raise/], ['row', /middle back|\brow\b|rhomboid/],
+  ['crossSingle', /cross cable|rear delt|reverse fly/],
+];
+const ex3d = n => { const s = String(n || '').toLowerCase(); const m = EX3D.find(x => x[1].test(s)); return m ? m[0] : null; };
+const g3dBtn = n => ex3d(n) ? `<button class="g3b" data-g="demo" data-x="${esc(n)}" aria-label="3D demo of ${esc(n)}">3D</button>` : '';
+let g3dView = null;
+async function openDemo(name){
+  const id = ex3d(name); if(!id) return;
+  const box = $('#g3d'), host = $('#g3dC'), msg = $('#g3dM');
+  closeDemo(); box.hidden = false; msg.hidden = false; msg.textContent = 'Loading 3D model…';
+  $('#g3dT').textContent = name; $('#g3dS').textContent = ''; $('#g3dI').innerHTML = ''; $('#g3dP').textContent = 'Pause'; $('#g3dSlow').classList.remove('on');
+  const token = openDemo.n = (openDemo.n || 0) + 1;
+  try{
+    const m = await import('./gym3d.js');
+    const v = await m.show(host, id);
+    if(token !== openDemo.n || box.hidden){ v.stop(); return; }
+    g3dView = v; msg.hidden = true;
+    const ex = v.ex, R = m.REGIONS;
+    $('#g3dS').textContent = ex.title;
+    $('#g3dI').innerHTML = `<div class="chips">${ex.primary.map(r => `<span class="chip p">${esc(R[r])}</span>`).join('')}${ex.secondary.map(r => `<span class="chip s">${esc(R[r])}</span>`).join('')}</div>
+      <div class="vsub">Red = main target, orange = helping muscles. They glow brightest on the hard part of the rep.</div>
+      <ol>${ex.cues.map(c => `<li>${esc(c)}</li>`).join('')}</ol>${ex.note ? `<div class="note">${esc(ex.note)}</div>` : ''}`;
+  }catch(err){ if(token === openDemo.n) msg.textContent = navigator.onLine ? 'Could not load the 3D model. Try again in a moment.' : 'The 3D model needs a connection the first time. Try again when you are online.'; console.warn(err); }
+}
+function closeDemo(){ if(g3dView){ g3dView.stop(); g3dView = null; } $('#g3d').hidden = true; }
+$('#g3dX').addEventListener('click', () => { openDemo.n = (openDemo.n || 0) + 1; closeDemo(); });
+document.addEventListener('keydown', e => { if(e.key === 'Escape' && !$('#g3d').hidden){ openDemo.n = (openDemo.n || 0) + 1; closeDemo(); } });
+$('#g3dP').addEventListener('click', e => { if(!g3dView) return; const p = e.currentTarget.textContent === 'Pause'; g3dView.setPaused(p); e.currentTarget.textContent = p ? 'Play' : 'Pause'; });
+$('#g3dSlow').addEventListener('click', e => { if(!g3dView) return; const on = e.currentTarget.classList.toggle('on'); g3dView.setSpeed(on ? 0.5 : 1); });
+
 function renderGym(){
   clearInterval(gymTimer);
   const live = gymLive();
@@ -1683,7 +1740,7 @@ function renderGym(){
   const card = t => {
     const show = gymUi.expand[t.id] ? t.ex : t.ex.slice(0, 3);
     return `<div class="panel gtpl" style="border-left:5px solid ${tplColor(t)}"><div class="top"><div><div class="nm">${esc(t.name)}</div><div class="vsub">${t.ex.length} exercise${t.ex.length === 1 ? '' : 's'}${t.upd ? ` · 🗓️ Updated ${esc(updTxt(t.upd))}` : ''}</div></div><div class="gbadge" style="background:${tplColor(t)}">${esc(initials(t.name))}</div></div>
-      <div class="gexl">${show.map(e => `<div><span>${esc(e.n)}</span><b>${e.sets}×${e.reps}${e.kg > 0 ? ` <span style="color:var(--muted);font-weight:400">${kgTxt(e.kg)}</span>` : ''}</b></div>`).join('')}</div>
+      <div class="gexl">${show.map(e => `<div><span class="g3row"><span>${esc(e.n)}</span>${g3dBtn(e.n)}</span><b>${e.sets}×${e.reps}${e.kg > 0 ? ` <span style="color:var(--muted);font-weight:400">${kgTxt(e.kg)}</span>` : ''}</b></div>`).join('')}</div>
       ${t.ex.length > 3 ? `<div style="text-align:right"><button class="glink" data-g="expand" data-id="${esc(t.id)}">${gymUi.expand[t.id] ? 'Show less' : 'View all'}</button></div>` : ''}
       <div class="grow2"><button class="btn primary" data-g="start" data-id="${esc(t.id)}">Start</button><button class="btn" data-g="edit" data-id="${esc(t.id)}" style="flex:none;padding:8px 22px">Edit</button></div></div>`;
   };
@@ -1729,7 +1786,7 @@ function renderGymLive(w){
     <div class="glive-hd"><button class="gback" data-g="leave" aria-label="Back to workouts">←</button><div class="t"><div>${esc(w.name)}</div><div class="clock" id="gClock">${fmtClock(Date.now() - w.start)}</div></div>
       <button class="btn" data-g="discard" style="flex:none;min-height:40px;padding:8px 12px;font-size:13px;color:var(--danger)">${gymUi.discard ? 'Tap again to discard' : 'Discard'}</button></div>
     ${w.ex.map((e, i) => { const done = e.sets.filter(x => x.done).length, open = !!gymUi.open[i];
-      return `<div class="panel gex"><div class="eh" data-g="toggle" data-i="${i}"><span class="chev">${open ? '▲' : '▼'}</span><div class="nm">${esc(e.n)}<div class="sub">${done}/${e.sets.length} done</div></div><button class="gx" data-g="lexdel" data-i="${i}" aria-label="Remove exercise">×</button></div>
+      return `<div class="panel gex"><div class="eh" data-g="toggle" data-i="${i}"><span class="chev">${open ? '▲' : '▼'}</span><div class="nm">${esc(e.n)}<div class="sub">${done}/${e.sets.length} done</div></div>${g3dBtn(e.n)}<button class="gx" data-g="lexdel" data-i="${i}" aria-label="Remove exercise">×</button></div>
         ${open ? e.sets.map((x, j) => `<div class="gset${x.done ? ' done' : ''}${nx && nx[0] === i && nx[1] === j ? ' next' : ''}"><button class="ck" data-g="ck" data-i="${i}" data-j="${j}" aria-label="Set ${j + 1} done">${x.done ? '✓' : ''}</button><span class="ix">${j + 1}</span><input data-li="${i}" data-lj="${j}" data-f="kg" type="number" inputmode="decimal" min="0" step="0.5" placeholder="–" value="${x.kg > 0 ? x.kg : ''}" aria-label="kg"><small>KG</small><input data-li="${i}" data-lj="${j}" data-f="reps" type="number" inputmode="numeric" min="0" value="${x.reps || ''}" aria-label="reps"><small>Reps</small></div>`).join('') + `<button class="gadd" data-g="setadd" data-i="${i}">+ Add a set</button>` : ''}</div>`; }).join('')}
     <div class="panel"><div class="fld" style="margin-top:0"><label style="flex:1">Add an exercise<input id="gNewEx" maxlength="60" placeholder="e.g. Lateral raise · Dumbbell" style="width:100%"></label><button class="sbtn" data-g="lexadd">Add</button></div></div>
     <div class="gbar2"><button class="btn" data-g="finish">Finish</button><button class="btn primary" data-g="next"${nx ? '' : ' disabled style="opacity:.5"'}>${nx ? 'LOG NEXT SET' : 'ALL SETS DONE'}</button></div>`;
@@ -1762,6 +1819,7 @@ $('#gymBody').addEventListener('click', e => {
   const b = e.target.closest('[data-g]'); if(!b) return;
   const g = b.dataset.g, id = b.dataset.id, i = +b.dataset.i;
   if(g !== 'discard' && g !== 'tdel') gymUi.discard = 0;
+  if(g === 'demo'){ e.stopPropagation(); openDemo(b.dataset.x); return; }
   if(g === 'new'){ gymUi.draft = { id: null, name: '', ex: [{ n: '', sets: 3, reps: 8, kg: 0 }] }; gymUi.mode = 'edit'; renderGym(); $('#gName').focus(); }
   else if(g === 'edit'){ const t = gymTpls().find(x => x.id === id); if(t){ gymUi.draft = JSON.parse(JSON.stringify(t)); gymUi.mode = 'edit'; renderGym(); } }
   else if(g === 'expand'){ gymUi.expand[id] = !gymUi.expand[id]; renderGym(); }
